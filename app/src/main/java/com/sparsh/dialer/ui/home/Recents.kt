@@ -269,7 +269,7 @@ private fun DefaultBanner(onClick: () -> Unit) {
 }
 
 @Composable
-private fun RecentContactRow(match: RecentContactMatch) {
+internal fun RecentContactRow(match: RecentContactMatch) {
     val actions = LocalActions.current
     val (contact, phone) = match
     Row(
