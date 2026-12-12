@@ -2,8 +2,8 @@ package com.sparsh.dialer.ui.home
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -28,9 +28,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -134,6 +133,7 @@ fun RecentsScreen(vm: AppViewModel, state: LazyListState, isDefault: Boolean, is
                 focusSearch = true
                 searchOpen = true
             }
+            Spacer(Modifier.width(4.dp))
             TopIcon(
                 Icons.Rounded.FilterList, "Show missed calls only",
                 tint = if (missedOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
@@ -142,6 +142,7 @@ fun RecentsScreen(vm: AppViewModel, state: LazyListState, isDefault: Boolean, is
                 expanded = -1L
                 deleteRevealedFor = -1L
             }
+            Spacer(Modifier.width(4.dp))
             TopIcon(Icons.Outlined.Settings, "Settings") { actions.open(Screen.Settings) }
         },
         compactContent = if (searchOpen) {
@@ -165,9 +166,9 @@ fun RecentsScreen(vm: AppViewModel, state: LazyListState, isDefault: Boolean, is
         if (!isDefault && !searching) item(key = "__default", contentType = "banner") { DefaultBanner(actions.requestDefault) }
         if (contactMatches.isNotEmpty()) {
             item(key = "__contact_matches", contentType = "label") { GroupLabel("Contacts") }
-            contactMatches.forEach { match ->
+            contactMatches.forEachIndexed { index, match ->
                 item(key = "contact-${match.contact.id}", contentType = "contact") {
-                    RecentContactRow(match)
+                    RecentContactRow(match, first = index == 0, last = index == contactMatches.lastIndex)
                 }
             }
         }
@@ -269,13 +270,15 @@ private fun DefaultBanner(onClick: () -> Unit) {
 }
 
 @Composable
-internal fun RecentContactRow(match: RecentContactMatch) {
+internal fun RecentContactRow(match: RecentContactMatch, first: Boolean = true, last: Boolean = true) {
+    val extra = LocalExtra.current
     val actions = LocalActions.current
     val (contact, phone) = match
     Row(
         Modifier
-            .padding(horizontal = 8.dp)
+            .groupedRow(first, last, extra.card)
             .fillMaxWidth()
+            .rowDivider(extra.hairline, !last, inset = 72.dp)
             .pressable(RoundedCornerShape(20.dp), 0.985f) { actions.open(Screen.Detail(phone.number)) }
             .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -293,7 +296,10 @@ internal fun RecentContactRow(match: RecentContactMatch) {
             ) { actions.call(phone.number, contact.name, false) },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.Call, contentDescription = "Call ${contact.name}")
+            Icon(
+                Icons.Rounded.Call, contentDescription = "Call ${contact.name}", tint = extra.success,
+                modifier = Modifier.size(44.dp).background(extra.successContainer, CircleShape).padding(11.dp),
+            )
         }
     }
 }
@@ -319,25 +325,15 @@ private fun RecentRow(
     val canCall = g.key.isNotEmpty()
     var menuOpen by remember { mutableStateOf(false) }
 
-    // Rows sit flat on the page. The selected one rises into its own bordered card.
-    val lift = animateFloatAsState(if (expanded) 1f else 0f, spring(0.75f, 380f), label = "lift")
-    val gap by animateDpAsState(if (expanded) 8.dp else 0.dp, spring(0.75f, 380f), label = "gap")
     val shape = RoundedCornerShape(24.dp)
-
+    val highlight by animateColorAsState(
+        if (expanded) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.26f).compositeOver(extra.card)
+        else extra.card,
+        spring(0.8f, 380f), label = "Expanded call",
+    )
     Column(
-        modifier
-            .padding(horizontal = 8.dp)
-            .padding(vertical = gap.coerceAtLeast(0.dp))
-            .graphicsLayer {
-                val v = lift.value.coerceIn(0f, 1f)
-                shadowElevation = if (extra.isDark) 0f else 14.dp.toPx() * v
-                this.shape = shape
-                spotShadowColor = Color(0x30000000)
-                ambientShadowColor = Color(0x18000000)
-            }
-            .clip(shape)
-            .background(extra.card.copy(alpha = lift.value.coerceIn(0f, 1f)))
-            .border(1.dp, extra.hairline.copy(alpha = lift.value.coerceIn(0f, 1f)), shape),
+        modifier.groupedRow(item.first, item.last, extra.card)
+            .background(highlight, shape),
     ) {
         RecentSwipeActions(canCall, deleteRevealed, onRevealChange, { actions.callRecent(g) }, onDelete) { swipeModifier ->
             Row(
@@ -350,7 +346,7 @@ private fun RecentRow(
                         onClick = { if (deleteRevealed) onRevealChange(false) else onToggle() },
                     )
                     .rowDivider(extra.hairline, !item.last && !expanded, inset = 74.dp)
-                    .padding(start = 14.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+                    .padding(start = 14.dp, end = 16.dp, top = 13.dp, bottom = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Avatar(g.name, g.key.ifEmpty { "?" }, g.photoUri, 46.dp)
@@ -434,13 +430,13 @@ private fun RecentRow(
                         ) { if (canCall) actions.call(g.number, g.name, false) }
                     }
                     if (canCall) PopIn(1) {
-                        CircleAction(Icons.Rounded.Whatsapp, "WhatsApp", size = 54.dp) {
+                        CircleAction(Icons.Rounded.Whatsapp, "WhatsApp", size = 54.dp, bordered = false, showLabel = false) {
                             val normalized = contact?.numbers?.firstOrNull { it.key == g.key }?.normalizedNumber
                             openWhatsApp(context, g.number, normalized, g.accountId)
                         }
                     }
                     PopIn(2) {
-                        CircleAction(Icons.Rounded.Info, "Info", size = 54.dp) { actions.open(Screen.Detail(g.number)) }
+                        CircleAction(Icons.Rounded.Info, "Info", size = 54.dp, bordered = false, showLabel = false) { actions.open(Screen.Detail(g.number)) }
                     }
                 }
             }

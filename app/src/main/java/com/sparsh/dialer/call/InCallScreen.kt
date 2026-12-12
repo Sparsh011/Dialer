@@ -6,7 +6,6 @@ import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import com.sparsh.dialer.data.granted
-import android.graphics.RuntimeShader
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.Connection
@@ -32,11 +31,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -64,6 +61,7 @@ import com.sparsh.dialer.ui.components.pressable
 import com.sparsh.dialer.ui.home.KeyGrid
 import com.sparsh.dialer.ui.home.PopIn
 import com.sparsh.dialer.ui.home.rememberKeyTone
+import com.sparsh.dialer.ui.theme.dialerBackground
 import com.sparsh.dialer.util.Fmt
 import com.sparsh.dialer.util.rememberHaptics
 import kotlinx.coroutines.Dispatchers
@@ -98,7 +96,7 @@ fun InCallScreen(onFinish: () -> Unit) {
         }
     }
     if (call == null) {
-        Box(Modifier.fillMaxSize().background(Color.Black))
+        Box(Modifier.fillMaxSize().dialerBackground())
         return
     }
 
@@ -142,24 +140,7 @@ fun InCallScreen(onFinish: () -> Unit) {
         }
     }
 
-    // The halo uses the accent you picked throughout the call and turns red once it ends.
-    val accent = MaterialTheme.colorScheme.primary
-    val over = phase == Phase.ENDED || phase == Phase.ENDING
-    val colorA by animateColorAsState(
-        when {
-            over -> Color(0xFF8A1622)
-            call.held -> Color(0xFF34343A)
-            else -> lerp(Color.Black, accent, 0.72f)
-        }, tween(if (over) 450 else 900), label = "Call halo",
-    )
-    val colorB by animateColorAsState(
-        when {
-            over -> Color(0xFF3A0A12)
-            call.held -> Color(0xFF1D1D21)
-            call.dialing && !call.incoming -> Color(0xFF7A3A22)
-            else -> Color(0xFF4A3AA8)
-        }, tween(if (over) 450 else 900), label = "Call halo accent",
-    )
+    val pulseColor = lerp(Color.Black, MaterialTheme.colorScheme.primary, 0.72f)
     // Lift the controls into thumb reach while ringing; settle lower once the call is live.
     val screenH = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
     val bottomLift by animateDpAsState(
@@ -167,8 +148,7 @@ fun InCallScreen(onFinish: () -> Unit) {
         spring(dampingRatio = 0.85f, stiffness = 260f), label = "Controls lift",
     )
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Aurora(colorA, colorB)
+    Box(Modifier.fillMaxSize().dialerBackground()) {
         Column(
             Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -180,8 +160,8 @@ fun InCallScreen(onFinish: () -> Unit) {
                 ) {
                     if (!keypad || phase != Phase.LIVE) {
                         Box(contentAlignment = Alignment.Center) {
-                            if (phase == Phase.INCOMING || call.dialing) PulseRings(colorA)
-                            Avatar(callerName, call.key.ifEmpty { "?" }, contact?.photoUri, 80.dp)
+                            if (phase == Phase.INCOMING || call.dialing) PulseRings(pulseColor)
+                            Avatar(callerName, call.key.ifEmpty { "?" }, contact?.photoUri, 80.dp, inCall = true)
                         }
                         Spacer(Modifier.height(16.dp))
                     }
@@ -920,49 +900,6 @@ private fun PulseRings(color: Color) {
                     alpha = (1f - fraction) * 0.36f, style = Stroke((2.5f - 1.5f * fraction).dp.toPx()),
                 )
             }
-        },
-    )
-}
-
-private const val AURORA = """
-uniform float2 uSize;
-uniform float uTime;
-layout(color) uniform half4 uA;
-layout(color) uniform half4 uB;
-
-half4 main(float2 fc) {
-    float2 uv = fc / uSize;
-    float2 p = float2(uv.x, uv.y * uSize.y / uSize.x);
-    float t = uTime * 0.22;
-    float2 c1 = float2(0.30 + 0.28 * sin(t * 1.1), 0.34 + 0.16 * cos(t * 0.9));
-    float2 c2 = float2(0.72 + 0.24 * cos(t * 0.7 + 1.3), 0.78 + 0.20 * sin(t * 1.3));
-    float2 c3 = float2(0.50 + 0.36 * sin(t * 0.5 + 2.1), 1.25 + 0.18 * cos(t * 0.8));
-    float g1 = exp(-dot(p - c1, p - c1) * 3.2);
-    float g2 = exp(-dot(p - c2, p - c2) * 2.6);
-    float g3 = exp(-dot(p - c3, p - c3) * 3.8);
-    half3 col = uA.rgb * half(g1 * 0.30) + uB.rgb * half(g2 * 0.17) + uA.rgb * half(g3 * 0.08);
-    col *= half(1.0 - smoothstep(0.12, 0.92, uv.y));
-    float noise = fract(sin(dot(fc, float2(12.9898, 78.233))) * 43758.5453);
-    col += half3(half((noise - 0.5) / 255.0));
-    return half4(col, 1.0);
-}
-"""
-
-@Composable
-private fun Aurora(a: Color, b: Color) {
-    val shader = remember { RuntimeShader(AURORA) }
-    val brush = remember(shader) { ShaderBrush(shader) }
-    val time = produceState(0f) {
-        val start = withFrameNanos { it }
-        while (true) withFrameNanos { value = (it - start) / 1_000_000_000f }
-    }
-    Box(
-        Modifier.fillMaxSize().drawBehind {
-            shader.setFloatUniform("uSize", size.width, size.height)
-            shader.setFloatUniform("uTime", time.value)
-            shader.setColorUniform("uA", a.toArgb())
-            shader.setColorUniform("uB", b.toArgb())
-            drawRect(brush)
         },
     )
 }

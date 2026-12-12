@@ -54,6 +54,7 @@ import com.sparsh.dialer.data.Prefs
 import com.sparsh.dialer.ui.components.Avatar
 import com.sparsh.dialer.ui.components.pressable
 import com.sparsh.dialer.ui.theme.LocalExtra
+import com.sparsh.dialer.ui.theme.dialerBackground
 import com.sparsh.dialer.util.Fmt
 import com.sparsh.dialer.util.rememberHaptics
 import kotlinx.coroutines.launch
@@ -127,7 +128,7 @@ fun KeypadScreen(vm: AppViewModel) {
     }
 
     Column(
-        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(bottom = BottomBarSpace - 14.dp),
+        Modifier.fillMaxSize().dialerBackground().statusBarsPadding().navigationBarsPadding().padding(bottom = BottomBarSpace - 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Suggestions grow upward from the number, closest match nearest the thumb.
@@ -184,6 +185,7 @@ fun KeypadScreen(vm: AppViewModel) {
 
         KeyGrid(
             keySize = 76.dp,
+            container = LocalExtra.current.card,
             onKey = ::press,
             onLongKey = { c ->
                 when (c) {

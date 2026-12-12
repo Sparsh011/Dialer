@@ -29,7 +29,7 @@ import androidx.core.graphics.ColorUtils
 import com.sparsh.dialer.data.Prefs
 import java.util.Locale
 
-/** Appwrite brand palette ("Pink" + the neutral greys of the Pink design system). */
+/** Rose accent and supporting tones. */
 object Brand {
     val Pink = Color(0xFFFD366E)
     val PinkDeep = Color(0xFFC81D5A)
@@ -126,12 +126,12 @@ private val Light = lightColorScheme(
     onTertiary = Color.White,
     tertiaryContainer = Color(0xFFD5F3F1),
     onTertiaryContainer = Color(0xFF0B3B39),
-    background = Color(0xFFF7F7F8),
-    onBackground = Brand.N97,
-    surface = Color(0xFFF7F7F8),
-    onSurface = Brand.N97,
-    surfaceVariant = Brand.N15,
-    onSurfaceVariant = Brand.N70,
+    background = Color(0xFFF8F7FC),
+    onBackground = Color(0xFF242232),
+    surface = Color(0xFFF8F7FC),
+    onSurface = Color(0xFF242232),
+    surfaceVariant = Color(0xFFF1EFF8),
+    onSurfaceVariant = Color(0xFF646478),
     surfaceTint = Color.Transparent,
     inverseSurface = Brand.N95,
     inverseOnSurface = Brand.N15,
@@ -165,12 +165,12 @@ private val Dark = darkColorScheme(
     onTertiary = Color(0xFF0B3B39),
     tertiaryContainer = Color(0xFF123F3D),
     onTertiaryContainer = Color(0xFFB9EFEC),
-    background = Brand.N100,
-    onBackground = Brand.N15,
-    surface = Brand.N100,
-    onSurface = Brand.N15,
-    surfaceVariant = Brand.N95,
-    onSurfaceVariant = Color(0xFFA0A0A6),
+    background = Color(0xFF191925),
+    onBackground = Color(0xFFFAF7FF),
+    surface = Color(0xFF191925),
+    onSurface = Color(0xFFFAF7FF),
+    surfaceVariant = Color(0xFF343449),
+    onSurfaceVariant = Color(0xFFBCBACE),
     surfaceTint = Color.Transparent,
     inverseSurface = Brand.N15,
     inverseOnSurface = Brand.N97,
@@ -184,28 +184,28 @@ private val Dark = darkColorScheme(
     surfaceBright = Brand.N90,
     surfaceDim = Brand.N100,
     surfaceContainerLowest = Brand.N100,
-    surfaceContainerLow = Color(0xFF0C0C0E),
-    surfaceContainer = Color(0xFF101012),
-    surfaceContainerHigh = Color(0xFF161619),
-    surfaceContainerHighest = Color(0xFF222226),
+    surfaceContainerLow = Color(0xFF202030),
+    surfaceContainer = Color(0xFF262637),
+    surfaceContainerHigh = Color(0xFF343449),
+    surfaceContainerHighest = Color(0xFF414157),
 )
 
 private val LightExtra = ExtraColors(
-    success = Color(0xFF0C9B6B), onSuccess = Color.White, successContainer = Color(0xFFE2F6EE),
-    missed = Color(0xFFE0284A), card = Brand.N0, hairline = Color(0xFFE9E9EC), fill = Color(0xFFEFEFF2),
-    subtle = Color(0xFF8E8E93), isDark = false,
+    success = Color(0xFF048561), onSuccess = Color.White, successContainer = Color(0xFFE2F6EE),
+    missed = Color(0xFFC52E43), card = Brand.N0, hairline = Color(0xFFEEEDF4), fill = Color(0xFFF1EFF8),
+    subtle = Color(0xFF646478), isDark = false,
 )
 private val DarkExtra = ExtraColors(
-    success = Color(0xFF34D8A0), onSuccess = Color(0xFF00271A), successContainer = Color(0xFF0C2A20),
-    missed = Color(0xFFFF6B79), card = Color(0xFF101012), hairline = Color(0xFF232327), fill = Color(0xFF161619),
-    subtle = Color(0xFF77777D), isDark = true,
+    success = Color(0xFF58E3B3), onSuccess = Color(0xFF073628), successContainer = Color(0xFF0C2A20),
+    missed = Color(0xFFFF8995), card = Color(0xFF262637), hairline = Color(0xFF39384C), fill = Color(0xFF343449),
+    subtle = Color(0xFFBCBACE), isDark = true,
 )
 
 private val base = Typography()
 private val AppType = Typography(
     displayLarge = base.displayLarge.copy(fontWeight = FontWeight.Normal, letterSpacing = (-0.035).em),
     displayMedium = base.displayMedium.copy(fontWeight = FontWeight.Normal, letterSpacing = (-0.035).em),
-    displaySmall = base.displaySmall.copy(fontWeight = FontWeight.Normal, fontSize = 40.sp, lineHeight = 46.sp, letterSpacing = (-0.035).em),
+    displaySmall = base.displaySmall.copy(fontWeight = FontWeight.Medium, fontSize = 42.sp, lineHeight = 48.sp, letterSpacing = (-0.035).em),
     headlineLarge = base.headlineLarge.copy(fontWeight = FontWeight.Normal, letterSpacing = (-0.03).em),
     headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.Normal, letterSpacing = (-0.03).em),
     headlineSmall = base.headlineSmall.copy(fontWeight = FontWeight.Medium, letterSpacing = (-0.02).em),
@@ -245,8 +245,13 @@ fun DialerTheme(
     val accent by Prefs.accent.collectAsState()
     val scheme = remember(dark, accent) {
         val base = if (dark) Dark else Light
-        val primary = readableAccent(accent, base.background.toArgb(), base.onBackground.toArgb())
-        val container = ColorUtils.blendARGB(base.surface.toArgb(), primary, if (dark) 0.24f else 0.16f)
+        val defaultRose = accent == Prefs.DEFAULT_ACCENT
+        val primary = if (defaultRose) {
+            (if (dark) Color(0xFFFF90B5) else Color(0xFFC12C66)).toArgb()
+        } else readableAccent(accent, base.background.toArgb(), base.onBackground.toArgb())
+        val container = if (defaultRose) {
+            (if (dark) Color(0xFF553149) else Color(0xFFFFE4EC)).toArgb()
+        } else ColorUtils.blendARGB(base.surface.toArgb(), primary, if (dark) 0.24f else 0.16f)
         val onPrimary = if (ColorUtils.calculateContrast(android.graphics.Color.BLACK, primary) >= 4.5) Color.Black else Color.White
         base.copy(
             primary = Color(primary),

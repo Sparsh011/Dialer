@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -118,7 +119,10 @@ private suspend fun loadPhoto(context: Context, uri: String): ImageBitmap? = wit
 }
 
 @Composable
-fun Avatar(name: String?, seed: String, photoUri: String?, size: Dp, modifier: Modifier = Modifier) {
+fun Avatar(
+    name: String?, seed: String, photoUri: String?, size: Dp,
+    modifier: Modifier = Modifier, inCall: Boolean = false,
+) {
     val context = LocalContext.current
     var photo by remember(photoUri) { mutableStateOf(photoUri?.let { photoCache.get(it) }) }
     if (photoUri != null && photo == null) {
@@ -129,12 +133,24 @@ fun Avatar(name: String?, seed: String, photoUri: String?, size: Dp, modifier: M
     val dark = LocalExtra.current.isDark
     val pair = AvatarHues[(seed.hashCode() and 0x7fffffff) % AvatarHues.size]
     val ink = if (dark) pair.second else pair.first
+    val surface = LocalExtra.current.card
+    val background = if (inCall) {
+        Modifier.background(ink.copy(alpha = 0.16f)).border(1.dp, ink.copy(alpha = 0.22f), CircleShape)
+    } else {
+        val gradient = remember(ink, surface, dark) {
+            val tint = if (dark) ink else pair.second
+            Brush.linearGradient(listOf(
+                tint.copy(alpha = if (dark) 0.29f else 0.24f).compositeOver(surface),
+                tint.copy(alpha = if (dark) 0.14f else 0.50f).compositeOver(surface),
+            ))
+        }
+        Modifier.background(gradient)
+    }
     Box(
         modifier
             .size(size)
             .clip(CircleShape)
-            .background(ink.copy(alpha = if (dark) 0.16f else 0.11f))
-            .border(1.dp, ink.copy(alpha = if (dark) 0.22f else 0.16f), CircleShape),
+            .then(background),
         contentAlignment = Alignment.Center,
     ) {
         val p = photo
@@ -146,7 +162,8 @@ fun Avatar(name: String?, seed: String, photoUri: String?, size: Dp, modifier: M
                 Icon(Icons.Outlined.PersonOutline, null, Modifier.size(size * 0.5f), tint = ink)
             } else {
                 Text(
-                    initials, color = ink, fontWeight = FontWeight.Medium,
+                    initials, color = if (inCall) ink else ink.copy(alpha = 0.82f).compositeOver(MaterialTheme.colorScheme.onSurface),
+                    fontWeight = if (inCall) FontWeight.Medium else FontWeight.SemiBold,
                     fontSize = (size.value * 0.36f).sp, letterSpacing = 0.02.em, maxLines = 1,
                 )
             }
@@ -192,6 +209,7 @@ fun CircleAction(
     container: Color = LocalExtra.current.fill,
     content: Color = MaterialTheme.colorScheme.onSurface,
     bordered: Boolean = true,
+    showLabel: Boolean = true,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
@@ -204,7 +222,7 @@ fun CircleAction(
                 .then(if (bordered) Modifier.border(1.dp, LocalExtra.current.hairline, CircleShape) else Modifier),
             contentAlignment = Alignment.Center,
         ) { Icon(icon, label, Modifier.size(size * 0.42f), tint = content) }
-        if (label != null) {
+        if (showLabel && label != null) {
             Spacer(Modifier.height(7.dp))
             Text(
                 label, style = MaterialTheme.typography.labelMedium,
@@ -247,7 +265,8 @@ fun PillButton(
 @Composable
 fun TopIcon(icon: ImageVector, label: String, tint: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) {
     Box(
-        Modifier.size(44.dp).pressable(CircleShape, 0.85f, onClick = onClick),
+        Modifier.size(44.dp).pressable(CircleShape, 0.85f, onClick = onClick)
+            .background(LocalExtra.current.card.copy(alpha = 0.80f), CircleShape),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, label, Modifier.size(22.dp), tint = tint) }
 }
@@ -317,18 +336,28 @@ fun SectionCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.
     )
 }
 
+/** Per-item clipping keeps lazy lists, swipe actions and sticky headers independent. */
+fun Modifier.groupedRow(first: Boolean, last: Boolean, color: Color): Modifier {
+    val top = if (first) 24.dp else 0.dp
+    val bottom = if (last) 24.dp else 0.dp
+    return padding(horizontal = 12.dp)
+        .clip(RoundedCornerShape(top, top, bottom, bottom))
+        .background(color)
+}
+
 /** Hairline under a list row, inset so it starts where the text starts. */
 fun Modifier.rowDivider(color: Color, show: Boolean, inset: Dp = 76.dp): Modifier =
     if (!show) this else drawBehind {
         drawRect(color, topLeft = Offset(inset.toPx(), size.height - 1.dp.toPx()), size = Size(size.width - inset.toPx() - 20.dp.toPx(), 1.dp.toPx()))
     }
 
-/** Small tracked uppercase label that introduces a group of rows. */
+/** Label above each contact or history group. */
 @Composable
 fun GroupLabel(title: String, modifier: Modifier = Modifier) {
     Text(
-        title.uppercase(), style = MaterialTheme.typography.labelSmall, color = LocalExtra.current.subtle,
-        modifier = modifier.padding(start = 24.dp, end = 24.dp, top = 26.dp, bottom = 10.dp),
+        title, style = MaterialTheme.typography.labelLarge, fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold, color = LocalExtra.current.subtle,
+        modifier = modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 9.dp),
     )
 }
 
@@ -358,11 +387,10 @@ fun SearchField(
     val extra = LocalExtra.current
     Row(
         modifier
-            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .padding(horizontal = 12.dp, vertical = 4.dp)
             .fillMaxWidth()
             .height(50.dp)
-            .background(extra.fill, CircleShape)
-            .border(1.dp, extra.hairline, CircleShape)
+            .background(extra.card, CircleShape)
             .padding(start = 16.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
