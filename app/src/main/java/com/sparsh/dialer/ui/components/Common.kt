@@ -336,11 +336,14 @@ fun SectionCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.
     )
 }
 
+internal val GroupInset = 12.dp
+internal val GroupRadius = 24.dp
+
 /** Per-item clipping keeps lazy lists, swipe actions and sticky headers independent. */
 fun Modifier.groupedRow(first: Boolean, last: Boolean, color: Color): Modifier {
-    val top = if (first) 24.dp else 0.dp
-    val bottom = if (last) 24.dp else 0.dp
-    return padding(horizontal = 12.dp)
+    val top = if (first) GroupRadius else 0.dp
+    val bottom = if (last) GroupRadius else 0.dp
+    return padding(horizontal = GroupInset)
         .clip(RoundedCornerShape(top, top, bottom, bottom))
         .background(color)
 }

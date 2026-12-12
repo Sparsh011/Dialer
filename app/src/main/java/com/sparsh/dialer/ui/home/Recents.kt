@@ -16,6 +16,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,7 +29,14 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -88,8 +96,10 @@ fun RecentsScreen(vm: AppViewModel, state: LazyListState, isDefault: Boolean, is
     var deleteRevealedFor by remember { mutableLongStateOf(-1L) }
     var deleting by remember { mutableStateOf<CallGroup?>(null) }
 
-    LaunchedEffect(query) {
-        if (searchOpen) state.scrollToItem(0)
+    // Searching must not move the normal list or inherit a partially collapsed header.
+    val searchState = rememberLazyListState()
+    LaunchedEffect(searchOpen, query) {
+        if (searchOpen) searchState.scrollToItem(0)
     }
 
     val closeSearch = {
@@ -124,9 +134,11 @@ fun RecentsScreen(vm: AppViewModel, state: LazyListState, isDefault: Boolean, is
             missedOnly -> "$callCount missed calls"
             else -> null
         },
-        state = state,
+        state = if (searchOpen) searchState else state,
         bottomPadding = BottomBarSpace,
         pinListBelowBar = true,
+        viewportModifier = if (searchOpen) Modifier.resultCorners(MaterialTheme.colorScheme.background, top = false)
+            else Modifier,
         actions = {
             TopIcon(Icons.Rounded.Search, "Search calls and contacts") {
                 deleteRevealedFor = -1L
@@ -165,7 +177,9 @@ fun RecentsScreen(vm: AppViewModel, state: LazyListState, isDefault: Boolean, is
     ) {
         if (!isDefault && !searching) item(key = "__default", contentType = "banner") { DefaultBanner(actions.requestDefault) }
         if (contactMatches.isNotEmpty()) {
-            item(key = "__contact_matches", contentType = "label") { GroupLabel("Contacts") }
+            stickyHeader(key = "__contact_matches", contentType = "label") {
+                RecentHeading("Contacts", rounded = true)
+            }
             contactMatches.forEachIndexed { index, match ->
                 item(key = "contact-${match.contact.id}", contentType = "contact") {
                     RecentContactRow(match, first = index == 0, last = index == contactMatches.lastIndex)
@@ -188,13 +202,7 @@ fun RecentsScreen(vm: AppViewModel, state: LazyListState, isDefault: Boolean, is
         list.orEmpty().forEach { item ->
             when (item) {
                 is RecentItem.Header -> stickyHeader(key = item.stableKey, contentType = "date") {
-                    Text(
-                        item.title,
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
-                            .semantics { heading() }.padding(horizontal = 24.dp, vertical = 12.dp),
-                    )
+                    RecentHeading(item.title, rounded = searchOpen)
                 }
                 is RecentItem.Row -> item(key = item.stableKey, contentType = "call") {
                     RecentRow(
@@ -203,7 +211,7 @@ fun RecentsScreen(vm: AppViewModel, state: LazyListState, isDefault: Boolean, is
                         twoSims = sims.size > 1,
                         expanded = expanded == item.group.id,
                         deleteRevealed = deleteRevealedFor == item.group.id,
-                        modifier = Modifier.animateItem(),
+                        modifier = if (searchOpen) Modifier else Modifier.animateItem(),
                         onToggle = {
                             deleteRevealedFor = -1L
                             haptics.tick()
@@ -240,6 +248,39 @@ fun RecentsScreen(vm: AppViewModel, state: LazyListState, isDefault: Boolean, is
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
+    }
+}
+
+@Composable
+private fun RecentHeading(title: String, rounded: Boolean) {
+    val paper = MaterialTheme.colorScheme.background
+    Text(
+        title,
+        style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().background(paper)
+            .then(if (rounded) Modifier.resultCorners(paper, top = true) else Modifier)
+            .semantics { heading() }.padding(horizontal = 24.dp, vertical = 12.dp),
+    )
+}
+
+// Paint the two exposed corners below each sticky heading and above the IME.
+// Keeping these on the stationary edges avoids tracking or reshaping individual rows.
+private fun Modifier.resultCorners(paper: Color, top: Boolean) = drawWithCache {
+    val inset = GroupInset.toPx()
+    val radius = GroupRadius.toPx()
+    val y = if (top) size.height else size.height - radius
+    val bounds = Rect(inset, y, size.width - inset, y + radius)
+    val upper = if (top) CornerRadius(radius) else CornerRadius.Zero
+    val lower = if (top) CornerRadius.Zero else CornerRadius(radius)
+    val corners = Path().apply {
+        fillType = PathFillType.EvenOdd
+        addRect(bounds)
+        addRoundRect(RoundRect(bounds, upper, upper, lower, lower))
+    }
+    onDrawWithContent {
+        drawContent()
+        drawPath(corners, paper)
     }
 }
 

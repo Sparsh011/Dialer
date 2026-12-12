@@ -49,6 +49,7 @@ fun BigHeaderList(
     header: (@Composable BoxScope.() -> Unit)? = null,
     compactContent: (@Composable RowScope.() -> Unit)? = null,
     pinListBelowBar: Boolean = false,
+    viewportModifier: Modifier = Modifier,
     content: LazyListScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -91,7 +92,7 @@ fun BigHeaderList(
         CompositionLocalProvider(LocalCollapseHeader provides collapse) {
         LazyColumn(
             state = state,
-            modifier = Modifier.fillMaxSize().imePadding().padding(top = listTop).clipToBounds(),
+            modifier = Modifier.fillMaxSize().imePadding().padding(top = listTop).clipToBounds().then(viewportModifier),
             contentPadding = PaddingValues(bottom = bottomPadding + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
         ) {
             item(key = "__header", contentType = "header") {
