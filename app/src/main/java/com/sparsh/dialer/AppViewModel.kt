@@ -14,6 +14,8 @@ import com.sparsh.dialer.data.CallType
 import com.sparsh.dialer.data.ContactsRepo
 import com.sparsh.dialer.data.ContactsState
 import com.sparsh.dialer.data.RecentItem
+import com.sparsh.dialer.data.RecentsSearchResult
+import com.sparsh.dialer.data.findRecentContactMatches
 import com.sparsh.dialer.data.RecordingEntity
 import com.sparsh.dialer.util.Fmt
 import kotlinx.coroutines.Dispatchers
@@ -35,8 +37,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val recentsQuery = MutableStateFlow("")
 
     /** null while the first load is in flight. */
-    val recents: StateFlow<List<RecentItem>?> =
-        combine(dao.observeRecent(3000), contacts, missedOnly, recentsQuery) { calls, c, missed, q -> build(calls, c, missed, q.trim()) }
+    internal val recents: StateFlow<RecentsSearchResult?> =
+        combine(dao.observeRecent(3000), contacts, missedOnly, recentsQuery) { calls, c, missed, rawQuery ->
+            val query = rawQuery.trim()
+            val rows = build(calls, c, missed, query)
+            RecentsSearchResult(query, missed, rows, findRecentContactMatches(c.list, query, rows.isNotEmpty()))
+        }
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 

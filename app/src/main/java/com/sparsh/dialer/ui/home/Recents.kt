@@ -59,6 +59,7 @@ import com.sparsh.dialer.data.CallLogRepo
 import com.sparsh.dialer.data.CallType
 import com.sparsh.dialer.data.Contact
 import com.sparsh.dialer.data.RecentItem
+import com.sparsh.dialer.data.RecentContactMatch
 import com.sparsh.dialer.data.Sims
 import com.sparsh.dialer.ui.components.*
 import com.sparsh.dialer.ui.theme.LocalExtra
@@ -71,7 +72,7 @@ const val FEATURE_HD = 0x4
 
 @Composable
 fun RecentsScreen(vm: AppViewModel, state: LazyListState, isDefault: Boolean, isTopScreen: Boolean) {
-    val items by vm.recents.collectAsStateWithLifecycle()
+    val results by vm.recents.collectAsStateWithLifecycle()
     val missedOnly by vm.missedOnly.collectAsStateWithLifecycle()
     val query by vm.recentsQuery.collectAsStateWithLifecycle()
     val contacts by vm.contacts.collectAsStateWithLifecycle()
@@ -106,14 +107,20 @@ fun RecentsScreen(vm: AppViewModel, state: LazyListState, isDefault: Boolean, is
         onPauseOrDispose { }
     }
 
-    val list = items
+    val trimmedQuery = query.trim()
+    val current = results?.takeIf { it.query == trimmedQuery && it.missedOnly == missedOnly }
+    val list = current?.rows
+    val contactMatches = current?.contactMatches.orEmpty()
     val callCount = remember(list) { list.orEmpty().sumOf { (it as? RecentItem.Row)?.group?.count ?: 0 } }
-    val searching = query.isNotBlank()
+    val searching = trimmedQuery.isNotEmpty()
     BigHeaderList(
         title = if (missedOnly) "Missed" else "Recents",
         subtitle = when {
             list == null -> null
-            searching -> if (callCount == 0) "No matches" else "$callCount matching calls"
+            searching && callCount > 0 -> "$callCount matching calls"
+            searching && contactMatches.size == 1 -> "1 matching contact"
+            searching && contactMatches.isNotEmpty() -> "${contactMatches.size} matching contacts"
+            searching -> "No matches"
             callCount == 0 -> "No calls yet"
             missedOnly -> "$callCount missed calls"
             else -> null
@@ -122,7 +129,7 @@ fun RecentsScreen(vm: AppViewModel, state: LazyListState, isDefault: Boolean, is
         bottomPadding = BottomBarSpace,
         pinListBelowBar = true,
         actions = {
-            TopIcon(Icons.Rounded.Search, "Search call history") {
+            TopIcon(Icons.Rounded.Search, "Search calls and contacts") {
                 deleteRevealedFor = -1L
                 focusSearch = true
                 searchOpen = true
@@ -156,13 +163,21 @@ fun RecentsScreen(vm: AppViewModel, state: LazyListState, isDefault: Boolean, is
         } else null,
     ) {
         if (!isDefault && !searching) item(key = "__default", contentType = "banner") { DefaultBanner(actions.requestDefault) }
-        if (list != null && list.isEmpty()) {
+        if (contactMatches.isNotEmpty()) {
+            item(key = "__contact_matches", contentType = "label") { GroupLabel("Contacts") }
+            contactMatches.forEach { match ->
+                item(key = "contact-${match.contact.id}", contentType = "contact") {
+                    RecentContactRow(match)
+                }
+            }
+        }
+        if (list != null && list.isEmpty() && contactMatches.isEmpty()) {
             item(key = "__empty") {
                 EmptyState(
                     if (searching) Icons.Rounded.Search else Icons.Rounded.History,
                     when { searching -> "Nothing found"; missedOnly -> "Nothing missed"; else -> "No recent calls" },
                     when {
-                        searching -> "No calls match “${query.trim()}”."
+                        searching -> "No calls or contacts match “${trimmedQuery}”."
                         missedOnly -> "Missed and declined calls show up here."
                         else -> "Calls you make and receive will appear here."
                     },
@@ -250,6 +265,30 @@ private fun DefaultBanner(onClick: () -> Unit) {
         }
         Spacer(Modifier.width(12.dp))
         Text("Set up", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
+private fun RecentContactRow(match: RecentContactMatch) {
+    val actions = LocalActions.current
+    val (contact, phone) = match
+    Row(
+        Modifier
+            .padding(horizontal = 8.dp)
+            .fillMaxWidth()
+            .pressable(RoundedCornerShape(20.dp), 0.985f) { actions.open(Screen.Detail(phone.number)) }
+            .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(contact.name, phone.key, contact.photoUri, 44.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(contact.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(phone.number, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        IconButton(onClick = { actions.call(phone.number, contact.name, false) }) {
+            Icon(Icons.Rounded.Call, contentDescription = "Call ${contact.name}")
+        }
     }
 }
 
