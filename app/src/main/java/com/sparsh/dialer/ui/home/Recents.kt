@@ -286,7 +286,13 @@ private fun RecentContactRow(match: RecentContactMatch) {
             Text(contact.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(phone.number, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        IconButton(onClick = { actions.call(phone.number, contact.name, false) }) {
+        Box(
+            Modifier.size(48.dp).pressable(
+                CircleShape, haptic = false,
+                onLongClick = { actions.call(phone.number, contact.name, true) },
+            ) { actions.call(phone.number, contact.name, false) },
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(Icons.Rounded.Call, contentDescription = "Call ${contact.name}")
         }
     }

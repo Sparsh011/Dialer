@@ -31,4 +31,19 @@ class RecentsSearchTest {
     @Test fun contactsWithoutPhoneNumbersAreNotReturned() {
         assertTrue(findRecentContactMatches(listOf(saved.copy(numbers = emptyList())), "Asha", false).isEmpty())
     }
+
+    @Test fun fullInternationalQueryMatchesLocalNumberWithoutNormalizedValue() {
+        val local = alternate.copy(normalizedNumber = null)
+        val contact = saved.copy(numbers = listOf(primary, local))
+        val query = "+91 11 2345 6789"
+        assertTrue(RecentsNumberQuery(query).matches(local.key, local.number))
+        assertEquals(listOf(RecentContactMatch(contact, local)), findRecentContactMatches(listOf(contact), query, false))
+    }
+
+    @Test fun digitsInNamesDoNotMatchUnrelatedCallsOrChooseAnAlternateNumber() {
+        val studio = saved.copy(name = "Studio 54", numbers = listOf(alternate, primary))
+        val query = "Studio 54"
+        assertTrue(!RecentsNumberQuery(query).matches(primary.key, primary.number))
+        assertEquals(listOf(RecentContactMatch(studio, alternate)), findRecentContactMatches(contacts + studio, query, false))
+    }
 }

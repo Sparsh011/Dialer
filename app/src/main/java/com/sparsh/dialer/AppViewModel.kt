@@ -14,6 +14,7 @@ import com.sparsh.dialer.data.CallType
 import com.sparsh.dialer.data.ContactsRepo
 import com.sparsh.dialer.data.ContactsState
 import com.sparsh.dialer.data.RecentItem
+import com.sparsh.dialer.data.RecentsNumberQuery
 import com.sparsh.dialer.data.RecentsSearchResult
 import com.sparsh.dialer.data.findRecentContactMatches
 import com.sparsh.dialer.data.RecordingEntity
@@ -74,15 +75,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         var day = Long.MAX_VALUE
         var i = 0
         var firstOfDay = true
-        val digits = query.filter { it.isDigit() }
-        val internationalKey = digits.takeIf { it.length > 10 }?.let(Fmt::key)
+        val numberQuery = RecentsNumberQuery(query)
 
         fun matches(call: CallEntity): Boolean {
             if (missedOnly && call.type != CallType.MISSED && call.type != CallType.REJECTED) return false
             if (query.isEmpty()) return true
             val name = contacts.byKey[call.numKey]?.name ?: call.cachedName
-            return name?.contains(query, ignoreCase = true) == true || call.numKey == internationalKey ||
-                (digits.length >= 2 && (call.numKey.contains(digits) || call.number.filter { it.isDigit() }.contains(digits)))
+            return name?.contains(query, ignoreCase = true) == true ||
+                numberQuery.matches(call.numKey, call.number)
         }
 
         while (i < calls.size) {
