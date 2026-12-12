@@ -1,9 +1,7 @@
 package com.sparsh.dialer
 
 import android.app.Application
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.sparsh.dialer.data.AppDb
@@ -50,7 +48,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val recordings: StateFlow<List<RecordingEntity>> =
         dao.observeRecordings().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    var dialInput by mutableStateOf("")
+    val dialInput = TextFieldState()
 
     fun history(keys: List<String>): Flow<List<CallEntity>> = dao.observeFor(keys)
 

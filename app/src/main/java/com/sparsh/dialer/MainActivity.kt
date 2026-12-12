@@ -24,6 +24,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -153,7 +154,7 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_DIAL, Intent.ACTION_VIEW -> {
                 val data = intent.data
                 if (data?.scheme == "tel") {
-                    vm.dialInput = data.schemeSpecificPart.orEmpty()
+                    vm.dialInput.setTextAndPlaceCursorAtEnd(data.schemeSpecificPart.orEmpty())
                     tab.intValue = 0
                 } else if (intent.action == Intent.ACTION_DIAL) {
                     tab.intValue = 0
