@@ -1,9 +1,7 @@
 package com.sparsh.dialer
 
 import android.app.Application
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.sparsh.dialer.data.AppDb
@@ -14,6 +12,9 @@ import com.sparsh.dialer.data.CallType
 import com.sparsh.dialer.data.ContactsRepo
 import com.sparsh.dialer.data.ContactsState
 import com.sparsh.dialer.data.RecentItem
+import com.sparsh.dialer.data.RecentsNumberQuery
+import com.sparsh.dialer.data.RecentsSearchResult
+import com.sparsh.dialer.data.findRecentContactMatches
 import com.sparsh.dialer.data.RecordingEntity
 import com.sparsh.dialer.util.Fmt
 import kotlinx.coroutines.Dispatchers
@@ -35,15 +36,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val recentsQuery = MutableStateFlow("")
 
     /** null while the first load is in flight. */
-    val recents: StateFlow<List<RecentItem>?> =
-        combine(dao.observeRecent(3000), contacts, missedOnly, recentsQuery) { calls, c, missed, q -> build(calls, c, missed, q.trim()) }
+    internal val recents: StateFlow<RecentsSearchResult?> =
+        combine(dao.observeRecent(3000), contacts, missedOnly, recentsQuery) { calls, c, missed, rawQuery ->
+            val query = rawQuery.trim()
+            val rows = build(calls, c, missed, query)
+            RecentsSearchResult(query, missed, rows, findRecentContactMatches(c.list, query, rows.isNotEmpty()))
+        }
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val recordings: StateFlow<List<RecordingEntity>> =
         dao.observeRecordings().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    var dialInput by mutableStateOf("")
+    val dialInput = TextFieldState()
 
     fun history(keys: List<String>): Flow<List<CallEntity>> = dao.observeFor(keys)
 
@@ -68,15 +73,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         var day = Long.MAX_VALUE
         var i = 0
         var firstOfDay = true
-        val digits = query.filter { it.isDigit() }
-        val internationalKey = digits.takeIf { it.length > 10 }?.let(Fmt::key)
+        val numberQuery = RecentsNumberQuery(query)
 
         fun matches(call: CallEntity): Boolean {
             if (missedOnly && call.type != CallType.MISSED && call.type != CallType.REJECTED) return false
             if (query.isEmpty()) return true
             val name = contacts.byKey[call.numKey]?.name ?: call.cachedName
-            return name?.contains(query, ignoreCase = true) == true || call.numKey == internationalKey ||
-                (digits.length >= 2 && (call.numKey.contains(digits) || call.number.filter { it.isDigit() }.contains(digits)))
+            return name?.contains(query, ignoreCase = true) == true ||
+                numberQuery.matches(call.numKey, call.number)
         }
 
         while (i < calls.size) {

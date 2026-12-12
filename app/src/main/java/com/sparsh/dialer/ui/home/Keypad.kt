@@ -1,7 +1,5 @@
 package com.sparsh.dialer.ui.home
 
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -25,6 +23,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.*
@@ -40,7 +40,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -55,6 +54,7 @@ import com.sparsh.dialer.data.Prefs
 import com.sparsh.dialer.ui.components.Avatar
 import com.sparsh.dialer.ui.components.pressable
 import com.sparsh.dialer.ui.theme.LocalExtra
+import com.sparsh.dialer.ui.theme.dialerBackground
 import com.sparsh.dialer.util.Fmt
 import com.sparsh.dialer.util.rememberHaptics
 import kotlinx.coroutines.launch
@@ -100,7 +100,8 @@ fun KeypadScreen(vm: AppViewModel) {
     val scope = rememberCoroutineScope()
     val tone = rememberKeyTone()
     val contacts by vm.contacts.collectAsStateWithLifecycle()
-    val input = vm.dialInput
+    val dial = vm.dialInput
+    val input = dial.text.toString()
 
     val matches = remember(input, contacts) {
         if (input.length < 2) emptyList() else {
@@ -120,14 +121,14 @@ fun KeypadScreen(vm: AppViewModel) {
 
     fun press(c: Char) {
         haptics.key(); tone(c)
-        vm.dialInput = input + c
-        if (vm.dialInput == "*#06#") {
-            runCatching { if (context.getSystemService(TelecomManager::class.java).handleMmi("*#06#")) vm.dialInput = "" }
+        dial.insertKey(c)
+        if (dial.text.toString() == "*#06#") {
+            runCatching { if (context.getSystemService(TelecomManager::class.java).handleMmi("*#06#")) dial.clearText() }
         }
     }
 
     Column(
-        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(bottom = BottomBarSpace - 14.dp),
+        Modifier.fillMaxSize().dialerBackground().statusBarsPadding().navigationBarsPadding().padding(bottom = BottomBarSpace - 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Suggestions grow upward from the number, closest match nearest the thumb.
@@ -141,7 +142,7 @@ fun KeypadScreen(vm: AppViewModel) {
                     Modifier
                         .animateItem()
                         .fillMaxWidth()
-                        .pressable(RoundedCornerShape(20.dp), 0.98f) { vm.dialInput = m.number.filter { it.isDigit() || it == '+' } }
+                        .pressable(RoundedCornerShape(20.dp), 0.98f) { dial.setTextAndPlaceCursorAtEnd(m.number.filter { it.isDigit() || it == '+' }) }
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -156,37 +157,7 @@ fun KeypadScreen(vm: AppViewModel) {
             }
         }
 
-        // Number display
-        val shown = if (input.any { it == '*' || it == '#' }) input else Fmt.number(input).takeIf { input.isNotEmpty() }.orEmpty()
-        val size = when {
-            shown.length <= 12 -> 38.sp
-            shown.length <= 16 -> 31.sp
-            shown.length <= 20 -> 25.sp
-            else -> 20.sp
-        }
-        @OptIn(ExperimentalFoundationApi::class)
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(64.dp)
-                .padding(horizontal = 24.dp)
-                .combinedClickable(
-                    interactionSource = null, indication = null,
-                    onLongClick = {
-                        val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                            .primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                        val cleaned = clip.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
-                        if (cleaned.isNotEmpty()) { haptics.heavy(); vm.dialInput = cleaned }
-                    },
-                    onClick = {},
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                shown, fontSize = size, fontWeight = FontWeight.Light, letterSpacing = 0.5.sp, maxLines = 1,
-                color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center, overflow = TextOverflow.StartEllipsis,
-            )
-        }
+        DialNumberField(dial)
         Box(Modifier.height(30.dp), contentAlignment = Alignment.Center) {
             androidx.compose.animation.AnimatedVisibility(
                 input.length >= 3 && matches.isEmpty(), enter = fadeIn() + scaleIn(initialScale = 0.8f), exit = fadeOut() + scaleOut(targetScale = 0.8f),
@@ -214,10 +185,11 @@ fun KeypadScreen(vm: AppViewModel) {
 
         KeyGrid(
             keySize = 76.dp,
+            container = LocalExtra.current.card,
             onKey = ::press,
             onLongKey = { c ->
                 when (c) {
-                    '0' -> { tone('0'); vm.dialInput = input + '+'; true }
+                    '0' -> { tone('0'); dial.insertKey('+'); true }
                     '1' -> if (input.isEmpty()) { Dial.voicemail(context); true } else false
                     else -> false
                 }
@@ -255,7 +227,7 @@ fun KeypadScreen(vm: AppViewModel) {
                     ) {
                         if (input.isEmpty()) {
                             haptics.click()
-                            scope.launch { vm.lastDialed()?.let { vm.dialInput = it.filter { c -> c.isDigit() || c == '+' || c == '*' || c == '#' } } }
+                            scope.launch { vm.lastDialed()?.let { dial.setTextAndPlaceCursorAtEnd(it.dialChars()) } }
                         } else {
                             actions.call(input, contacts.byKey[Fmt.key(input)]?.name, false)
                         }
@@ -269,8 +241,8 @@ fun KeypadScreen(vm: AppViewModel) {
                     Box(
                         Modifier.size(56.dp).pressable(
                             CircleShape, 0.85f, haptic = false,
-                            onLongClick = { vm.dialInput = "" },
-                        ) { haptics.key(); vm.dialInput = input.dropLast(1) },
+                            onLongClick = { dial.clearText() },
+                        ) { haptics.key(); dial.backspace() },
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.AutoMirrored.Rounded.Backspace, "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }

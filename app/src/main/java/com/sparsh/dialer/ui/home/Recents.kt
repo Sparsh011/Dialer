@@ -2,8 +2,8 @@ package com.sparsh.dialer.ui.home
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -16,6 +16,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,9 +29,15 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -59,6 +66,7 @@ import com.sparsh.dialer.data.CallLogRepo
 import com.sparsh.dialer.data.CallType
 import com.sparsh.dialer.data.Contact
 import com.sparsh.dialer.data.RecentItem
+import com.sparsh.dialer.data.RecentContactMatch
 import com.sparsh.dialer.data.Sims
 import com.sparsh.dialer.ui.components.*
 import com.sparsh.dialer.ui.theme.LocalExtra
@@ -71,7 +79,7 @@ const val FEATURE_HD = 0x4
 
 @Composable
 fun RecentsScreen(vm: AppViewModel, state: LazyListState, isDefault: Boolean, isTopScreen: Boolean) {
-    val items by vm.recents.collectAsStateWithLifecycle()
+    val results by vm.recents.collectAsStateWithLifecycle()
     val missedOnly by vm.missedOnly.collectAsStateWithLifecycle()
     val query by vm.recentsQuery.collectAsStateWithLifecycle()
     val contacts by vm.contacts.collectAsStateWithLifecycle()
@@ -88,8 +96,10 @@ fun RecentsScreen(vm: AppViewModel, state: LazyListState, isDefault: Boolean, is
     var deleteRevealedFor by remember { mutableLongStateOf(-1L) }
     var deleting by remember { mutableStateOf<CallGroup?>(null) }
 
-    LaunchedEffect(query) {
-        if (searchOpen) state.scrollToItem(0)
+    // Searching must not move the normal list or inherit a partially collapsed header.
+    val searchState = rememberLazyListState()
+    LaunchedEffect(searchOpen, query) {
+        if (searchOpen) searchState.scrollToItem(0)
     }
 
     val closeSearch = {
@@ -106,27 +116,36 @@ fun RecentsScreen(vm: AppViewModel, state: LazyListState, isDefault: Boolean, is
         onPauseOrDispose { }
     }
 
-    val list = items
+    val trimmedQuery = query.trim()
+    val current = results?.takeIf { it.query == trimmedQuery && it.missedOnly == missedOnly }
+    val list = current?.rows
+    val contactMatches = current?.contactMatches.orEmpty()
     val callCount = remember(list) { list.orEmpty().sumOf { (it as? RecentItem.Row)?.group?.count ?: 0 } }
-    val searching = query.isNotBlank()
+    val searching = trimmedQuery.isNotEmpty()
     BigHeaderList(
         title = if (missedOnly) "Missed" else "Recents",
         subtitle = when {
             list == null -> null
-            searching -> if (callCount == 0) "No matches" else "$callCount matching calls"
+            searching && callCount > 0 -> "$callCount matching calls"
+            searching && contactMatches.size == 1 -> "1 matching contact"
+            searching && contactMatches.isNotEmpty() -> "${contactMatches.size} matching contacts"
+            searching -> "No matches"
             callCount == 0 -> "No calls yet"
             missedOnly -> "$callCount missed calls"
             else -> null
         },
-        state = state,
+        state = if (searchOpen) searchState else state,
         bottomPadding = BottomBarSpace,
         pinListBelowBar = true,
+        viewportModifier = if (searchOpen) Modifier.resultCorners(MaterialTheme.colorScheme.background, top = false)
+            else Modifier,
         actions = {
-            TopIcon(Icons.Rounded.Search, "Search call history") {
+            TopIcon(Icons.Rounded.Search, "Search calls and contacts") {
                 deleteRevealedFor = -1L
                 focusSearch = true
                 searchOpen = true
             }
+            Spacer(Modifier.width(4.dp))
             TopIcon(
                 Icons.Rounded.FilterList, "Show missed calls only",
                 tint = if (missedOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
@@ -135,6 +154,7 @@ fun RecentsScreen(vm: AppViewModel, state: LazyListState, isDefault: Boolean, is
                 expanded = -1L
                 deleteRevealedFor = -1L
             }
+            Spacer(Modifier.width(4.dp))
             TopIcon(Icons.Outlined.Settings, "Settings") { actions.open(Screen.Settings) }
         },
         compactContent = if (searchOpen) {
@@ -156,13 +176,23 @@ fun RecentsScreen(vm: AppViewModel, state: LazyListState, isDefault: Boolean, is
         } else null,
     ) {
         if (!isDefault && !searching) item(key = "__default", contentType = "banner") { DefaultBanner(actions.requestDefault) }
-        if (list != null && list.isEmpty()) {
+        if (contactMatches.isNotEmpty()) {
+            stickyHeader(key = "__contact_matches", contentType = "label") {
+                RecentHeading("Contacts", rounded = true)
+            }
+            contactMatches.forEachIndexed { index, match ->
+                item(key = "contact-${match.contact.id}", contentType = "contact") {
+                    RecentContactRow(match, first = index == 0, last = index == contactMatches.lastIndex)
+                }
+            }
+        }
+        if (list != null && list.isEmpty() && contactMatches.isEmpty()) {
             item(key = "__empty") {
                 EmptyState(
                     if (searching) Icons.Rounded.Search else Icons.Rounded.History,
                     when { searching -> "Nothing found"; missedOnly -> "Nothing missed"; else -> "No recent calls" },
                     when {
-                        searching -> "No calls match “${query.trim()}”."
+                        searching -> "No calls or contacts match “${trimmedQuery}”."
                         missedOnly -> "Missed and declined calls show up here."
                         else -> "Calls you make and receive will appear here."
                     },
@@ -172,13 +202,7 @@ fun RecentsScreen(vm: AppViewModel, state: LazyListState, isDefault: Boolean, is
         list.orEmpty().forEach { item ->
             when (item) {
                 is RecentItem.Header -> stickyHeader(key = item.stableKey, contentType = "date") {
-                    Text(
-                        item.title,
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
-                            .semantics { heading() }.padding(horizontal = 24.dp, vertical = 12.dp),
-                    )
+                    RecentHeading(item.title, rounded = searchOpen)
                 }
                 is RecentItem.Row -> item(key = item.stableKey, contentType = "call") {
                     RecentRow(
@@ -187,7 +211,7 @@ fun RecentsScreen(vm: AppViewModel, state: LazyListState, isDefault: Boolean, is
                         twoSims = sims.size > 1,
                         expanded = expanded == item.group.id,
                         deleteRevealed = deleteRevealedFor == item.group.id,
-                        modifier = Modifier.animateItem(),
+                        modifier = if (searchOpen) Modifier else Modifier.animateItem(),
                         onToggle = {
                             deleteRevealedFor = -1L
                             haptics.tick()
@@ -228,6 +252,39 @@ fun RecentsScreen(vm: AppViewModel, state: LazyListState, isDefault: Boolean, is
 }
 
 @Composable
+private fun RecentHeading(title: String, rounded: Boolean) {
+    val paper = MaterialTheme.colorScheme.background
+    Text(
+        title,
+        style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().background(paper)
+            .then(if (rounded) Modifier.resultCorners(paper, top = true) else Modifier)
+            .semantics { heading() }.padding(horizontal = 24.dp, vertical = 12.dp),
+    )
+}
+
+// Paint the two exposed corners below each sticky heading and above the IME.
+// Keeping these on the stationary edges avoids tracking or reshaping individual rows.
+private fun Modifier.resultCorners(paper: Color, top: Boolean) = drawWithCache {
+    val inset = GroupInset.toPx()
+    val radius = GroupRadius.toPx()
+    val y = if (top) size.height else size.height - radius
+    val bounds = Rect(inset, y, size.width - inset, y + radius)
+    val upper = if (top) CornerRadius(radius) else CornerRadius.Zero
+    val lower = if (top) CornerRadius.Zero else CornerRadius(radius)
+    val corners = Path().apply {
+        fillType = PathFillType.EvenOdd
+        addRect(bounds)
+        addRoundRect(RoundRect(bounds, upper, upper, lower, lower))
+    }
+    onDrawWithContent {
+        drawContent()
+        drawPath(corners, paper)
+    }
+}
+
+@Composable
 private fun DefaultBanner(onClick: () -> Unit) {
     val extra = LocalExtra.current
     Row(
@@ -254,6 +311,41 @@ private fun DefaultBanner(onClick: () -> Unit) {
 }
 
 @Composable
+internal fun RecentContactRow(match: RecentContactMatch, first: Boolean = true, last: Boolean = true) {
+    val extra = LocalExtra.current
+    val actions = LocalActions.current
+    val (contact, phone) = match
+    Row(
+        Modifier
+            .groupedRow(first, last, extra.card)
+            .fillMaxWidth()
+            .rowDivider(extra.hairline, !last, inset = 72.dp)
+            .pressable(RoundedCornerShape(20.dp), 0.985f) { actions.open(Screen.Detail(phone.number)) }
+            .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(contact.name, phone.key, contact.photoUri, 44.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(contact.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(phone.number, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Box(
+            Modifier.size(48.dp).pressable(
+                CircleShape, haptic = false,
+                onLongClick = { actions.call(phone.number, contact.name, true) },
+            ) { actions.call(phone.number, contact.name, false) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Rounded.Call, contentDescription = "Call ${contact.name}", tint = extra.success,
+                modifier = Modifier.size(44.dp).background(extra.successContainer, CircleShape).padding(11.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun RecentRow(
     item: RecentItem.Row,
     contact: Contact?,
@@ -274,25 +366,15 @@ private fun RecentRow(
     val canCall = g.key.isNotEmpty()
     var menuOpen by remember { mutableStateOf(false) }
 
-    // Rows sit flat on the page. The selected one rises into its own bordered card.
-    val lift = animateFloatAsState(if (expanded) 1f else 0f, spring(0.75f, 380f), label = "lift")
-    val gap by animateDpAsState(if (expanded) 8.dp else 0.dp, spring(0.75f, 380f), label = "gap")
     val shape = RoundedCornerShape(24.dp)
-
+    val highlight by animateColorAsState(
+        if (expanded) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.26f).compositeOver(extra.card)
+        else extra.card,
+        spring(0.8f, 380f), label = "Expanded call",
+    )
     Column(
-        modifier
-            .padding(horizontal = 8.dp)
-            .padding(vertical = gap.coerceAtLeast(0.dp))
-            .graphicsLayer {
-                val v = lift.value.coerceIn(0f, 1f)
-                shadowElevation = if (extra.isDark) 0f else 14.dp.toPx() * v
-                this.shape = shape
-                spotShadowColor = Color(0x30000000)
-                ambientShadowColor = Color(0x18000000)
-            }
-            .clip(shape)
-            .background(extra.card.copy(alpha = lift.value.coerceIn(0f, 1f)))
-            .border(1.dp, extra.hairline.copy(alpha = lift.value.coerceIn(0f, 1f)), shape),
+        modifier.groupedRow(item.first, item.last, extra.card)
+            .background(highlight, shape),
     ) {
         RecentSwipeActions(canCall, deleteRevealed, onRevealChange, { actions.callRecent(g) }, onDelete) { swipeModifier ->
             Row(
@@ -305,7 +387,7 @@ private fun RecentRow(
                         onClick = { if (deleteRevealed) onRevealChange(false) else onToggle() },
                     )
                     .rowDivider(extra.hairline, !item.last && !expanded, inset = 74.dp)
-                    .padding(start = 14.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+                    .padding(start = 14.dp, end = 16.dp, top = 13.dp, bottom = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Avatar(g.name, g.key.ifEmpty { "?" }, g.photoUri, 46.dp)
@@ -389,13 +471,13 @@ private fun RecentRow(
                         ) { if (canCall) actions.call(g.number, g.name, false) }
                     }
                     if (canCall) PopIn(1) {
-                        CircleAction(Icons.Rounded.Whatsapp, "WhatsApp", size = 54.dp) {
+                        CircleAction(Icons.Rounded.Whatsapp, "WhatsApp", size = 54.dp, bordered = false, showLabel = false) {
                             val normalized = contact?.numbers?.firstOrNull { it.key == g.key }?.normalizedNumber
                             openWhatsApp(context, g.number, normalized, g.accountId)
                         }
                     }
                     PopIn(2) {
-                        CircleAction(Icons.Rounded.Info, "Info", size = 54.dp) { actions.open(Screen.Detail(g.number)) }
+                        CircleAction(Icons.Rounded.Info, "Info", size = 54.dp, bordered = false, showLabel = false) { actions.open(Screen.Detail(g.number)) }
                     }
                 }
             }

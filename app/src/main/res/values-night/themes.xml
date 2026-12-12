@@ -11,5 +11,5 @@
         <item name="android:windowSplashScreenIconBackgroundColor">#FD366E</item>
     </style>
 
-    <color name="window_bg">#000000</color>
+    <color name="window_bg">#191925</color>
 </resources>

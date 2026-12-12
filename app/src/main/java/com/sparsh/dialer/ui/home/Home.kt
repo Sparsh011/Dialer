@@ -18,12 +18,15 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.sparsh.dialer.AppViewModel
 import com.sparsh.dialer.ui.components.pressable
@@ -95,6 +98,14 @@ fun Home(vm: AppViewModel, tab: MutableIntState, isDefault: Boolean, isTopScreen
                 }
             }
         }
+        if (selected != 0) {
+            val paper = MaterialTheme.colorScheme.background
+            Spacer(
+                Modifier.align(Alignment.BottomCenter).zIndex(4f).fillMaxWidth()
+                    .height(BottomBarSpace + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+                    .background(Brush.verticalGradient(0f to paper.copy(alpha = 0f), 0.22f to paper)),
+            )
+        }
         BottomBar(selected, Modifier.align(Alignment.BottomCenter).zIndex(5f)) { tab.intValue = it }
     }
 }
@@ -104,17 +115,17 @@ private fun BottomBar(selected: Int, modifier: Modifier, onSelect: (Int) -> Unit
     val haptics = rememberHaptics()
     val extra = LocalExtra.current
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
-    val itemWidth = 102.dp
+    val itemWidth = minOf(106.dp, (LocalConfiguration.current.screenWidthDp.dp - 18.dp) / 3)
     val indicator by animateDpAsState(
         itemWidth * selected, spring(dampingRatio = 0.8f, stiffness = 380f), label = "indicator",
     )
-    val accent = MaterialTheme.colorScheme.primary
+    val scheme = MaterialTheme.colorScheme
     Box(
         modifier
             .navigationBarsPadding()
             .padding(bottom = 14.dp)
             .shadow(if (extra.isDark) 0.dp else 24.dp, CircleShape, spotColor = Color(0x26000000), ambientColor = Color(0x14000000))
-            .background(extra.card.copy(alpha = 0.96f), CircleShape)
+            .background(extra.card, CircleShape)
             .border(1.dp, extra.hairline, CircleShape)
             .padding(5.dp),
     ) {
@@ -123,13 +134,13 @@ private fun BottomBar(selected: Int, modifier: Modifier, onSelect: (Int) -> Unit
             Modifier
                 .graphicsLayer { translationX = indicator.toPx() }
                 .size(itemWidth, 48.dp)
-                .background(accent.copy(alpha = if (extra.isDark) 0.16f else 0.10f), CircleShape),
+                .background(scheme.primaryContainer, CircleShape),
         )
         Row {
             Tabs.forEachIndexed { index, tab ->
                 val on = index == selected
                 val tint by androidx.compose.animation.animateColorAsState(
-                    if (on) accent else MaterialTheme.colorScheme.onSurfaceVariant, label = "tint",
+                    if (on) scheme.onPrimaryContainer else scheme.onSurfaceVariant, label = "tint",
                 )
                 val pop = animateFloatAsState(if (on) 1f else 0.92f, spring(0.45f, 420f), label = "pop")
                 Row(
@@ -143,10 +154,10 @@ private fun BottomBar(selected: Int, modifier: Modifier, onSelect: (Int) -> Unit
                 ) {
                     Icon(
                         tab.icon, null, tint = tint,
-                        modifier = Modifier.size(20.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value },
+                        modifier = Modifier.size(19.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value },
                     )
-                    Spacer(Modifier.width(7.dp))
-                    Text(tab.label, style = MaterialTheme.typography.labelLarge, color = tint, maxLines = 1)
+                    Spacer(Modifier.width(5.dp))
+                    Text(tab.label, style = MaterialTheme.typography.labelLarge, fontSize = 13.sp, color = tint, maxLines = 1)
                 }
             }
         }

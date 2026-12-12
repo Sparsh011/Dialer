@@ -25,12 +25,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.clipRect
+import com.sparsh.dialer.ui.theme.dialerBackground
 import kotlinx.coroutines.launch
 
 /** Scrolls the big header away so the first content row sits right under the pinned bar. */
@@ -54,6 +49,7 @@ fun BigHeaderList(
     header: (@Composable BoxScope.() -> Unit)? = null,
     compactContent: (@Composable RowScope.() -> Unit)? = null,
     pinListBelowBar: Boolean = false,
+    viewportModifier: Modifier = Modifier,
     content: LazyListScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -65,8 +61,6 @@ fun BigHeaderList(
     val collapseOffset = if (pinListBelowBar) 0 else -barPx.toInt()
     val rangePx = with(density) { (headerHeight - barHeight).toPx() }
     val bg = MaterialTheme.colorScheme.background
-    val glow = MaterialTheme.colorScheme.primary
-    val glowAlpha = if (com.sparsh.dialer.ui.theme.LocalExtra.current.isDark) 0.16f else 0.09f
     val scope = rememberCoroutineScope()
     val collapse: () -> Unit = remember(state, collapseOffset) {
         { scope.launch { if (state.firstVisibleItemIndex == 0) state.animateScrollToItem(1, collapseOffset) } }
@@ -92,48 +86,18 @@ fun BigHeaderList(
     }
 
     val shortList by remember(state) { derivedStateOf { state.layoutInfo.totalItemsCount < 16 } }
-    val drawHalo: DrawScope.(Float, Float) -> Unit = { height, top ->
-        val alpha = glowAlpha * (1f - fraction())
-        if (alpha > 0f && size.width > 0f && height > 0f) {
-            // Radius is capped by the header height so the glow has fully faded before the
-            // header ends — otherwise it stops in a hard edge where the list begins.
-            val radius = minOf(size.width * 0.85f, height * 0.72f)
-            drawRect(
-                Brush.radialGradient(
-                    0f to glow.copy(alpha = alpha),
-                    0.45f to glow.copy(alpha = alpha * 0.45f),
-                    1f to Color.Transparent,
-                    center = Offset(size.width * 0.5f, top + height * 0.2f),
-                    radius = radius,
-                ),
-                topLeft = Offset(0f, top),
-                size = Size(size.width, height),
-            )
-        }
-    }
-    Box(modifier.fillMaxSize().drawBehind {
-        if (pinListBelowBar && !hasCompactContent) {
-            clipRect(bottom = listTop.roundToPx().toFloat()) {
-                drawHalo(headerHeight.toPx(), -state.firstVisibleItemScrollOffset.toFloat())
-            }
-        }
+    Box(modifier.fillMaxSize().dialerBackground(headerFraction) {
+        if (hasCompactContent) 1f else fraction()
     }) {
         CompositionLocalProvider(LocalCollapseHeader provides collapse) {
         LazyColumn(
             state = state,
-            modifier = Modifier.fillMaxSize().imePadding().padding(top = listTop).clipToBounds(),
+            modifier = Modifier.fillMaxSize().imePadding().padding(top = listTop).clipToBounds().then(viewportModifier),
             contentPadding = PaddingValues(bottom = bottomPadding + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
         ) {
             item(key = "__header", contentType = "header") {
                 if (hasCompactContent) Spacer(Modifier.height(barHeight - listTop)) else Box(
-                    Modifier.fillMaxWidth().height(headerHeight - listTop).drawBehind {
-                        if (pinListBelowBar) {
-                            // Keep this part of the glow inside the scrolling header, even during overscroll.
-                            clipRect { drawHalo(headerHeight.toPx(), -listTop.roundToPx().toFloat()) }
-                        } else {
-                            drawHalo(size.height, 0f)
-                        }
-                    },
+                    Modifier.fillMaxWidth().height(headerHeight - listTop),
                 ) {
                     Box(
                         Modifier

@@ -119,7 +119,7 @@ fun ContactsScreen(vm: AppViewModel, state: LazyListState) {
                     ContactMenuAnchor(c) { openMenu ->
                         Row(
                             Modifier
-                                .padding(horizontal = 8.dp)
+                                .groupedRow(item.first, item.last, extra.card)
                                 .fillMaxWidth()
                                 .pressable(RoundedCornerShape(20.dp), 0.985f, onLongClick = openMenu) {
                                     actions.open(Screen.Detail(c.numbers.first().number))
