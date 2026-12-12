@@ -89,7 +89,6 @@ abstract class AppDb : RoomDatabase() {
         @Volatile private var instance: AppDb? = null
         fun get(context: Context): AppDb = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, AppDb::class.java, "dialer.db")
-                .fallbackToDestructiveMigration(true)
                 .build().also { instance = it }
         }
     }

@@ -13,3 +13,10 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Keep Android signing keys and their credentials out of version control.
+*.keystore
+*.jks
+*.p12
+*.pfx
+keystore.properties
